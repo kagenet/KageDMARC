@@ -1,26 +1,47 @@
 services:
   kagedmarc:
     image: ghcr.io/syakirx/kagedmarc:latest
+    build: .
     container_name: kagedmarc
     restart: unless-stopped
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
+    # Note: Postfix requires a writable /var/spool/postfix and /etc/postfix at startup.
     security_opt:
       - no-new-privileges:true
     ports:
-      - "9080:9080"
+      # Public inbound SMTP (REQUIRED for DMARC RUA reports)
+      - "25:25"
+      # KageDMARC dashboard (keep bound to localhost/LAN or behind a reverse proxy with HTTPS)
+      - "127.0.0.1:9080:9080"
+      # Optional: expose Parse DMARC raw UI / Prometheus /metrics internally only
+      # - "127.0.0.1:8080:8080"
+      #
+      # Example ports for a second tenant (e.g. avanser):
+      # - "127.0.0.1:9081:9081"
+      # - "127.0.0.1:8081:8081"
     environment:
-      DMARC_DATABASE: "/data/db.sqlite"
-      DASHBOARD_HOST: "0.0.0.0"
-      DASHBOARD_PORT: "9080"
+      # Hostname advertised in the SMTP banner and used for the auto-generated STARTTLS cert
+      MAIL_HOSTNAME: "in.ops.kagenet.io"
+
+      # Comma-separated tenants: <name>:<email>:<dashboard_port>[:<parse_dmarc_metrics_port>]
+      # Omit <parse_dmarc_metrics_port> to run parse-dmarc in headless --fetch-once mode.
+      DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080:8080"
+      # Multi-tenant example (edit ONLY this line and expose the extra ports above):
+      # DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080:8080,avanser:dmarc-avanser@ops.kagenet.io:9081:8081"
+
+      # Default HTTP Basic Auth credentials (change immediately or update via UI)
       DASHBOARD_USER: "admin"
       DASHBOARD_PASSWORD: "kagenet"
-      DASHBOARD_AUTH_FILE: "/auth/auth.json"
+
+      # Optional per-tenant credential overrides (uppercase tenant name, '-' -> '_'):
+      # DASHBOARD_USER_AVANSER: "avanser-admin"
+      # DASHBOARD_PASSWORD_AVANSER: "change-me-strong-password"
+
+      # Report ingestion & Maildir cleanup settings
+      FETCH_INTERVAL: "60"
+      MAILDIR_RETENTION_DAYS: "7"
+      DEADLETTER_RETENTION_DAYS: "14"
+      CLEANUP_INTERVAL_SECONDS: "21600"
+      MESSAGE_SIZE_LIMIT: "26214400"
     volumes:
-      # Mount your existing Parse DMARC SQLite database read-only
-      - /var/lib/parse-dmarc/kagenet.sqlite:/data/db.sqlite:ro
-      # Persistent directory for hashed password updates (auth.json)
-      - ./auth:/auth
+      # Persistent storage: Maildirs, SQLite DBs, auth.json hashes, and STARTTLS cert
+      - ./data:/data

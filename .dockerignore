@@ -1,0 +1,10 @@
+.git
+.github
+.gitignore
+.DS_Store
+README.md
+docker-compose.yml
+__pycache__
+*.sqlite*
+auth.json
+.env

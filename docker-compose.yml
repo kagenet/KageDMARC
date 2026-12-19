@@ -1,0 +1,26 @@
+services:
+  kagedmarc:
+    image: ghcr.io/syakirx/kagedmarc:latest
+    container_name: kagedmarc
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "9080:9080"
+    environment:
+      DMARC_DATABASE: "/data/db.sqlite"
+      DASHBOARD_HOST: "0.0.0.0"
+      DASHBOARD_PORT: "9080"
+      DASHBOARD_USER: "admin"
+      DASHBOARD_PASSWORD: "kagenet"
+      DASHBOARD_AUTH_FILE: "/auth/auth.json"
+    volumes:
+      # Mount your existing Parse DMARC SQLite database read-only
+      - /var/lib/parse-dmarc/kagenet.sqlite:/data/db.sqlite:ro
+      # Persistent directory for hashed password updates (auth.json)
+      - ./auth:/auth

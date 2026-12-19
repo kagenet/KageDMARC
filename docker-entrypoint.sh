@@ -2,7 +2,7 @@
 set -euo pipefail
 
 MAIL_HOSTNAME="${MAIL_HOSTNAME:-in.ops.example.com}"
-DMARC_TENANTS="${DMARC_TENANTS:-default:dmarc@ops.example.com:9080:8080}"
+DMARC_TENANTS="${DMARC_TENANTS:-default:dmarc@ops.example.com:9080}"
 DEFAULT_USER="${DASHBOARD_USER:-admin}"
 DEFAULT_PASSWORD="${DASHBOARD_PASSWORD:-kagenet}"
 FETCH_INTERVAL="${FETCH_INTERVAL:-60}"
@@ -20,7 +20,7 @@ chmod 0750 /data/mail /data/db /data/auth
 chown root:root /data/tls
 chmod 0750 /data/tls
 
-# Parse DMARC_TENANTS: comma-separated <name>:<email>:<dash_port>[:<metrics_port>]
+# Parse DMARC_TENANTS: comma-separated <name>:<email>:<dash_port>
 IFS=',' read -r -a TENANT_LIST <<< "$DMARC_TENANTS"
 if [[ "${#TENANT_LIST[@]}" -eq 0 ]]; then
   echo "ERROR: DMARC_TENANTS cannot be empty" >&2
@@ -30,15 +30,14 @@ fi
 declare -a NAMES=()
 declare -a EMAILS=()
 declare -a DASH_PORTS=()
-declare -a METRICS_PORTS=()
 declare -A DOMAIN_SET=()
 
 for raw in "${TENANT_LIST[@]}"; do
   entry="$(echo "$raw" | xargs)"
   [[ -z "$entry" ]] && continue
-  IFS=':' read -r name email dash_port metrics_port extra <<< "$entry"
+  IFS=':' read -r name email dash_port extra <<< "$entry"
   if [[ -z "${name:-}" || -z "${email:-}" || -z "${dash_port:-}" || -n "${extra:-}" ]]; then
-    echo "ERROR: Invalid DMARC_TENANTS entry '${entry}'. Expected <name>:<email>:<dash_port>[:<metrics_port>]" >&2
+    echo "ERROR: Invalid DMARC_TENANTS entry '${entry}'. Expected <name>:<email>:<dash_port>" >&2
     exit 1
   fi
   if [[ ! "$name" =~ ^[a-zA-Z0-9_-]+$ ]]; then
@@ -53,18 +52,12 @@ for raw in "${TENANT_LIST[@]}"; do
     echo "ERROR: Invalid dashboard port '${dash_port}' for tenant '${name}'" >&2
     exit 1
   fi
-  metrics_port="${metrics_port:-}"
-  if [[ -n "$metrics_port" && ! "$metrics_port" =~ ^[0-9]+$ ]]; then
-    echo "ERROR: Invalid metrics port '${metrics_port}' for tenant '${name}'" >&2
-    exit 1
-  fi
 
   domain="${email#*@}"
   DOMAIN_SET["$domain"]=1
   NAMES+=("$name")
   EMAILS+=("$email")
   DASH_PORTS+=("$dash_port")
-  METRICS_PORTS+=("$metrics_port")
 done
 
 if [[ "${#NAMES[@]}" -eq 0 ]]; then
@@ -193,12 +186,11 @@ trap cleanup SIGTERM SIGINT
 postfix start-fg &
 PIDS+=($!)
 
-# 2. Start one parse-dmarc worker + one KageDMARC dashboard per tenant
+# 2. Start one headless parse-dmarc worker + one KageDMARC dashboard per tenant
 for i in "${!NAMES[@]}"; do
   name="${NAMES[$i]}"
   email="${EMAILS[$i]}"
   dash_port="${DASH_PORTS[$i]}"
-  metrics_port="${METRICS_PORTS[$i]}"
   upper_name="$(echo "$name" | tr '[:lower:]-' '[:upper:]_')"
 
   user_var="DASHBOARD_USER_${upper_name}"
@@ -210,33 +202,18 @@ for i in "${!NAMES[@]}"; do
   db_path="/data/db/${name}.sqlite"
   auth_path="/data/auth/${name}.json"
 
-  echo "Starting tenant '${name}' (${email}) -> dashboard :${dash_port}${metrics_port:+, parse-dmarc :${metrics_port}}"
+  echo "Starting tenant '${name}' (${email}) -> dashboard :${dash_port} (parse-dmarc headless)"
 
-  if [[ -n "$metrics_port" ]]; then
-    runuser -u dmarcbot -- env \
-      MAILDIR_PATH="$maildir_path" \
-      IMAP_DEADLETTER_BOX="DEADLETTER" \
-      DATABASE_PATH="$db_path" \
-      SERVER_HOST="0.0.0.0" \
-      SERVER_PORT="$metrics_port" \
-      FETCH_INTERVAL="$FETCH_INTERVAL" \
-      SHUTDOWN_TIMEOUT_SECONDS="10" \
-      LOG_LEVEL="info" \
-      LOG_FORMAT="console" \
-      /usr/local/bin/parse-dmarc &
-    PIDS+=($!)
-  else
-    # Run headless periodic fetch-only loop if no metrics/UI port is assigned
-    runuser -u dmarcbot -- env \
-      MAILDIR_PATH="$maildir_path" \
-      IMAP_DEADLETTER_BOX="DEADLETTER" \
-      DATABASE_PATH="$db_path" \
-      FETCH_INTERVAL="$FETCH_INTERVAL" \
-      LOG_LEVEL="info" \
-      LOG_FORMAT="console" \
-      /bin/sh -c 'while true; do /usr/local/bin/parse-dmarc --fetch-once; sleep "$FETCH_INTERVAL"; done' &
-    PIDS+=($!)
-  fi
+  # Always run parse-dmarc headless (no HTTP UI/metrics port exposed)
+  runuser -u dmarcbot -- env \
+    MAILDIR_PATH="$maildir_path" \
+    IMAP_DEADLETTER_BOX="DEADLETTER" \
+    DATABASE_PATH="$db_path" \
+    FETCH_INTERVAL="$FETCH_INTERVAL" \
+    LOG_LEVEL="info" \
+    LOG_FORMAT="console" \
+    /bin/sh -c 'while true; do /usr/local/bin/parse-dmarc --fetch-once; sleep "$FETCH_INTERVAL"; done' &
+  PIDS+=($!)
 
   runuser -u dmarcbot -- env \
     DMARC_DATABASE="$db_path" \

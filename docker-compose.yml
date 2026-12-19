@@ -12,21 +12,17 @@ services:
       - "25:25"
       # KageDMARC dashboard (keep bound to localhost/LAN or behind a reverse proxy with HTTPS)
       - "127.0.0.1:9080:9080"
-      # Optional: expose Parse DMARC raw UI / Prometheus /metrics internally only
-      # - "127.0.0.1:8080:8080"
-      #
-      # Example ports for a second tenant (e.g. avanser):
+      # Example port for a second tenant (e.g. avanser):
       # - "127.0.0.1:9081:9081"
-      # - "127.0.0.1:8081:8081"
     environment:
       # Hostname advertised in the SMTP banner and used for the auto-generated STARTTLS cert
       MAIL_HOSTNAME: "in.ops.kagenet.io"
 
-      # Comma-separated tenants: <name>:<email>:<dashboard_port>[:<parse_dmarc_metrics_port>]
-      # Omit <parse_dmarc_metrics_port> to run parse-dmarc in headless --fetch-once mode.
-      DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080:8080"
-      # Multi-tenant example (edit ONLY this line and expose the extra ports above):
-      # DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080:8080,avanser:dmarc-avanser@ops.kagenet.io:9081:8081"
+      # Comma-separated tenants: <name>:<email>:<dashboard_port>
+      # parse-dmarc runs headless in the background (no 8080/8081 UI exposed).
+      DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080"
+      # Multi-tenant example (edit ONLY this line and expose the extra port above):
+      # DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080,avanser:dmarc-avanser@ops.kagenet.io:9081"
 
       # Default HTTP Basic Auth credentials (change immediately or update via UI)
       DASHBOARD_USER: "admin"

@@ -44,7 +44,7 @@ RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MAIL_HOSTNAME=in.ops.example.com \
-    DMARC_TENANTS=default:dmarc@ops.example.com:9080:8080 \
+    DMARC_TENANTS=default:dmarc@ops.example.com:9080 \
     DASHBOARD_USER=admin \
     DASHBOARD_PASSWORD=kagenet \
     FETCH_INTERVAL=60 \
@@ -53,11 +53,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CLEANUP_INTERVAL_SECONDS=21600 \
     MESSAGE_SIZE_LIMIT=26214400
 
-EXPOSE 25 9080 8080
+EXPOSE 25 9080
 VOLUME ["/data"]
 STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python3 -c "import os, socket; t = os.environ.get('DMARC_TENANTS', 'default:dmarc@ops.example.com:9080:8080').split(',')[0].strip().split(':'); p = int(t[2]); socket.create_connection(('127.0.0.1', 25), 2).close(); socket.create_connection(('127.0.0.1', p), 2).close()"
+  CMD python3 -c "import os, socket; t = os.environ.get('DMARC_TENANTS', 'default:dmarc@ops.example.com:9080').split(',')[0].strip().split(':'); p = int(t[2]); socket.create_connection(('127.0.0.1', 25), 2).close(); socket.create_connection(('127.0.0.1', p), 2).close()"
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

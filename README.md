@@ -4,7 +4,7 @@ An all-in-one, self-hosted DMARC RUA receiver and intelligence dashboard — **o
 
 Includes:
 - **Receive-only Postfix** (port `25/tcp`, opportunistic STARTTLS `>=TLSv1.2`, zero-outbound guaranteed, strict recipient whitelist).
-- **[`dmarcguardhq/parse-dmarc`](https://github.com/dmarcguardhq/parse-dmarc) (`v1.7.3`)** — ingests `.xml`, `.xml.gz`, `.zip`, and forwarded `message/rfc822` DMARC aggregate reports into SQLite and optionally exposes Prometheus `/metrics`.
+- **[`dmarcguardhq/parse-dmarc`](https://github.com/dmarcguardhq/parse-dmarc) (`v1.7.3`)** — runs **headless** (`--fetch-once` loop) to ingest `.xml`, `.xml.gz`, `.zip`, and forwarded `message/rfc822` DMARC aggregate reports into SQLite. No `8080`/`8081` Parse DMARC UI is exposed.
 - **KageDMARC Web Dashboard** — read-only SQLite viewer (`mode=ro`, `PRAGMA query_only=ON`) with domain/period filtering, source IP drill-down, CSV export, **one-page PDF executive report export** (`reportlab`), HTTP Basic Auth, and in-app password management.
 - **Automated Maildir cleanup loop** — prunes old processed emails from `cur/` and `DEADLETTER/` while keeping all parsed report data permanently in SQLite.
 
@@ -42,13 +42,10 @@ ports:
   - "25:25"
   - "127.0.0.1:9080:9080"   # kagenet dashboard
   - "127.0.0.1:9081:9081"   # avanser dashboard
-  # Optional Parse DMARC UI / Prometheus /metrics:
-  # - "127.0.0.1:8080:8080"
-  # - "127.0.0.1:8081:8081"
 
 environment:
   MAIL_HOSTNAME: "in.ops.kagenet.io"
-  DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080:8080,avanser:dmarc-avanser@ops.kagenet.io:9081:8081"
+  DMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080,avanser:dmarc-avanser@ops.kagenet.io:9081"
   DASHBOARD_USER: "admin"
   DASHBOARD_PASSWORD: "kagenet"
   # Optional per-tenant login overrides (uppercase name, '-' -> '_'):
@@ -59,12 +56,12 @@ environment:
 Format for each comma-separated entry in `DMARC_TENANTS`:
 
 ```text
-<name>:<email>:<dashboard_port>[:<parse_dmarc_metrics_port>]
+<name>:<email>:<dashboard_port>
 ```
 
 - Postfix automatically creates isolated Maildirs (`/data/mail/<name>/Maildir/`), configures `virtual_mailbox_domains` for every unique email domain, and whitelists **only** the exact addresses listed.
 - Each tenant gets its own SQLite database (`/data/db/<name>.sqlite`) and auth hash (`/data/auth/<name>.json`).
-- Omit `<parse_dmarc_metrics_port>` (e.g., `kagenet:dmarc-kagenet@ops.kagenet.io:9080`) to run `parse-dmarc` in headless `--fetch-once` mode with no extra HTTP port.
+- `parse-dmarc` runs **headless** in the background (no `8080`/`8081` web UI exposed) so all users go through the KageDMARC dashboard.
 - After editing `docker-compose.yml`, apply with `docker compose up -d`.
 
 > **Multiple physical incoming servers?** Run one container per server (each with its own `MAIL_HOSTNAME` and `A` record), then add secondary `MX` records (e.g., `MX 10 in1.ops.example.com.`, `MX 20 in2.ops.example.com.`). Note that each container stores its own SQLite DB locally; KageDMARC does not replicate SQLite across separate hosts.
@@ -109,7 +106,6 @@ dig @1.1.1.1 +short TXT kodnine.com._report._dmarc.ops.kagenet.io
 | :--- | :--- | :--- | :--- | :--- |
 | **`25/tcp` (SMTP)** | **Inbound** | `0.0.0.0/0` (Public) | **ALLOW** | Required for Google, Microsoft, Yahoo, etc. to deliver RUA reports. |
 | **`9080/tcp` (and extra dashboard ports)** | **Inbound** | **VPN / LAN / Reverse Proxy only** | **ALLOW (private)** | KageDMARC dashboard (serves HTTP; put behind HTTPS reverse proxy if exposed remotely). |
-| **`8080/tcp` (and extra metrics ports)** | **Inbound** | **Internal only** | **BLOCK publicly** | Parse DMARC UI & `/metrics` have **no built-in authentication**. |
 | **`587/tcp`, `465/tcp`** | **Inbound** | `0.0.0.0/0` | **BLOCK / CLOSED** | Outbound submission is disabled. |
 | **`53/udp+tcp`, `443/tcp`** | **Outbound** | Any | **ALLOW** | DNS resolution and package/security updates (outbound `25/tcp` can be blocked). |
 
@@ -120,7 +116,7 @@ dig @1.1.1.1 +short TXT kodnine.com._report._dmarc.ops.kagenet.io
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `MAIL_HOSTNAME` | `in.ops.example.com` | SMTP banner hostname (`myhostname`) and self-signed STARTTLS cert CN/SAN. |
-| `DMARC_TENANTS` | `default:dmarc@ops.example.com:9080:8080` | Comma-separated `<name>:<email>:<dash_port>[:<metrics_port>]` entries. |
+| `DMARC_TENANTS` | `default:dmarc@ops.example.com:9080` | Comma-separated `<name>:<email>:<dash_port>` entries. |
 | `DASHBOARD_USER` | `admin` | Default HTTP Basic Auth username. |
 | `DASHBOARD_PASSWORD` | `kagenet` | Default HTTP Basic Auth password (overridden once changed in UI). |
 | `DASHBOARD_USER_<NAME>` | *(unset)* | Optional per-tenant username override (uppercase `<name>`, `-` → `_`). |

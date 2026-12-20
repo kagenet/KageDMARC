@@ -61,18 +61,18 @@ You **only need to edit `docker-compose.yml`** to add multiple isolated DMARC in
 ```yaml
 ports:
   - "25:25"
-  - "127.0.0.1:9080:9080"   # kagenet dashboard
-  - "127.0.0.1:9081:9081"   # avanser dashboard
+  - "127.0.0.1:9080:9080"   # corp dashboard
+  - "127.0.0.1:9081:9081"   # acme dashboard
 
 environment:
-  KAGEDMARC_HOSTNAME: "in.ops.kagenet.io"
-  KAGEDMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080,avanser:dmarc-avanser@ops.kagenet.io:9081"
+  KAGEDMARC_HOSTNAME: "in.dmarc.example.com"
+  KAGEDMARC_TENANTS: "corp:dmarc-corp@dmarc.example.com:9080,acme:dmarc-acme@dmarc.example.com:9081"
   KAGEDMARC_USER: "admin"
   KAGEDMARC_PASSWORD: "kagenet"
   # Optional per-tenant overrides (uppercase name, '-' -> '_'):
-  KAGEDMARC_USER_AVANSER: "avanser-admin"
-  KAGEDMARC_PASSWORD_AVANSER: "change-me-strong-password"
-  KAGEDMARC_BRAND_AVANSER: "Avanser DMARC"
+  KAGEDMARC_USER_ACME: "acme-admin"
+  KAGEDMARC_PASSWORD_ACME: "change-me-strong-password"
+  KAGEDMARC_BRAND_ACME: "Acme DMARC"
 ```
 
 Format for each comma-separated entry in `KAGEDMARC_TENANTS`:
@@ -91,32 +91,32 @@ Format for each comma-separated entry in `KAGEDMARC_TENANTS`:
 
 ## Required DNS Records
 
-Assuming your receiver domain is `ops.kagenet.io` and your mail hostname is `in.ops.kagenet.io`:
+Assuming your receiver domain is `dmarc.example.com` and your mail hostname is `in.dmarc.example.com`:
 
 | Type | Name | Value | Notes |
 | :--- | :--- | :--- | :--- |
-| `A` | `in.ops.kagenet.io` | `<your-public-IP>` | **Must be DNS-only (Grey Cloud)** if using Cloudflare. Orange Cloud does **not** proxy SMTP (`25/tcp`). |
-| `MX` | `ops.kagenet.io` | `10 in.ops.kagenet.io.` | Routes inbound DMARC reports to this server. |
-| `TXT` | `ops.kagenet.io` | `"v=spf1 -all"` | Hygiene: declares `ops.kagenet.io` sends zero outbound mail. |
-| `TXT` | `_dmarc.<domain>` | `"v=DMARC1; p=none; rua=mailto:dmarc-kagenet@ops.kagenet.io"` | Preserve your existing policy if already enforced. |
+| `A` | `in.dmarc.example.com` | `<your-public-IP>` | **Must be DNS-only (Grey Cloud)** if using Cloudflare. Orange Cloud does **not** proxy SMTP (`25/tcp`). |
+| `MX` | `dmarc.example.com` | `10 in.dmarc.example.com.` | Routes inbound DMARC reports to this server. |
+| `TXT` | `dmarc.example.com` | `"v=spf1 -all"` | Hygiene: declares `dmarc.example.com` sends zero outbound mail. |
+| `TXT` | `_dmarc.<domain>` | `"v=DMARC1; p=none; rua=mailto:dmarc-corp@dmarc.example.com"` | Preserve your existing policy if already enforced. |
 
 ### External Domain Authorization (RFC 7489 §7.1)
 
-For **any domain other than the same organizational domain** as your receiver (`ops.kagenet.io` is under `kagenet.io`, so `kodnine.com` and `avanser.*` require this), add a TXT record in the **receiver's DNS zone (`kagenet.io`)**:
+For **any domain other than the same organizational domain** as your receiver (`dmarc.example.com` is under `example.com`, so `otherdomain.net` and `acme.example.org` require this), add a TXT record in the **receiver's DNS zone (`example.com`)**:
 
-| Type | Name *(relative to `kagenet.io`)* | Value |
+| Type | Name *(relative to `example.com`)* | Value |
 | :--- | :--- | :--- |
-| `TXT` | `kodnine.com._report._dmarc.ops` | `"v=DMARC1;"` |
-| `TXT` | `avanser.com._report._dmarc.ops` | `"v=DMARC1;"` |
-| `TXT` | `<otherdomain.tld>._report._dmarc.ops` | `"v=DMARC1;"` |
+| `TXT` | `otherdomain.net._report._dmarc.dmarc` | `"v=DMARC1;"` |
+| `TXT` | `acme.example.org._report._dmarc.dmarc` | `"v=DMARC1;"` |
+| `TXT` | `<otherdomain.tld>._report._dmarc.dmarc` | `"v=DMARC1;"` |
 
 Verify with `dig`:
 
 ```bash
-dig @1.1.1.1 +short A in.ops.kagenet.io
-dig @1.1.1.1 +short MX ops.kagenet.io
-dig @1.1.1.1 +short TXT ops.kagenet.io
-dig @1.1.1.1 +short TXT kodnine.com._report._dmarc.ops.kagenet.io
+dig @1.1.1.1 +short A in.dmarc.example.com
+dig @1.1.1.1 +short MX dmarc.example.com
+dig @1.1.1.1 +short TXT dmarc.example.com
+dig @1.1.1.1 +short TXT otherdomain.net._report._dmarc.dmarc.example.com
 ```
 
 ---
@@ -172,7 +172,7 @@ dig @1.1.1.1 +short TXT kodnine.com._report._dmarc.ops.kagenet.io
 ```bash
 pip install reportlab pillow   # or: apt install python3-reportlab python3-pil
 
-KAGEDMARC_MAILDIR=/var/mail/dmarc-kagenet/Maildir \
+KAGEDMARC_MAILDIR=/var/mail/dmarc-corp/Maildir \
 KAGEDMARC_DB=/data/db/kagedmarc.sqlite \
 KAGEDMARC_PORT=9080 \
 KAGEDMARC_USER=admin \

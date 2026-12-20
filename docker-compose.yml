@@ -11,17 +11,17 @@ services:
       - "25:25"
       # KageDMARC dashboard (keep bound to localhost/LAN or behind a reverse proxy)
       - "127.0.0.1:9080:9080"
-      # Example port for a second tenant (e.g. avanser):
+      # Example port for a second tenant (e.g. acme):
       # - "127.0.0.1:9081:9081"
     environment:
       # Hostname advertised in the SMTP banner and used for auto-generated TLS certs
-      KAGEDMARC_HOSTNAME: "in.ops.kagenet.io"
+      KAGEDMARC_HOSTNAME: "in.dmarc.example.com"
 
       # Comma-separated tenants: <name>:<email>:<dashboard_port>
       # Each tenant runs its own isolated Maildir, SQLite DB, native ingestor, and dashboard.
-      KAGEDMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080"
+      KAGEDMARC_TENANTS: "corp:dmarc-corp@dmarc.example.com:9080"
       # Multi-tenant example (edit ONLY this line and expose the extra port above):
-      # KAGEDMARC_TENANTS: "kagenet:dmarc-kagenet@ops.kagenet.io:9080,avanser:dmarc-avanser@ops.kagenet.io:9081"
+      # KAGEDMARC_TENANTS: "corp:dmarc-corp@dmarc.example.com:9080,acme:dmarc-acme@dmarc.example.com:9081"
 
       # Default HTTP Basic Auth credentials (change immediately or update via UI)
       KAGEDMARC_USER: "admin"
@@ -29,9 +29,9 @@ services:
       KAGEDMARC_BRAND: "KageDMARC"
 
       # Optional per-tenant overrides (uppercase tenant name, '-' -> '_'):
-      # KAGEDMARC_USER_AVANSER: "avanser-admin"
-      # KAGEDMARC_PASSWORD_AVANSER: "change-me-strong-password"
-      # KAGEDMARC_BRAND_AVANSER: "Avanser DMARC"
+      # KAGEDMARC_USER_ACME: "acme-admin"
+      # KAGEDMARC_PASSWORD_ACME: "change-me-strong-password"
+      # KAGEDMARC_BRAND_ACME: "Acme DMARC"
 
       # Optional native HTTPS for the dashboard (auto-generates self-signed cert if none mounted)
       KAGEDMARC_TLS_ENABLED: "false"

@@ -36,12 +36,32 @@ For a standard Docker deployment, **`docker-compose.yml` is the only file you ne
 
 ## Quick Start (All-in-One Docker)
 
-1. Edit `docker-compose.yml` and set `KAGEDMARC_HOSTNAME` and `KAGEDMARC_TENANTS` for your domain(s).
-2. Start the stack (pulls `ghcr.io/syakirx/kagedmarc:latest`, or run `docker compose up -d --build` to build locally):
+### One-Liner (`docker run`, no clone required)
+
+```bash
+docker run -d --name kagedmarc --restart unless-stopped --security-opt no-new-privileges:true \
+  -p 25:25 -p 9080:9080 \
+  -e KAGEDMARC_HOSTNAME=in.dmarc.example.com \
+  -e KAGEDMARC_TENANTS=org1:dmarc-org1@dmarc.example.com:9080 \
+  -e KAGEDMARC_USER=admin -e KAGEDMARC_PASSWORD=kagenet \
+  -v "$(pwd)/data:/data" \
+  ghcr.io/syakirx/kagedmarc:latest
+```
+
+*(Add `-e KAGEDMARC_TLS_ENABLED=true` to enable native HTTPS right away.)*
+
+### Docker Compose (Recommended for Multi-Tenant Setups)
+
+1. Download `docker-compose.yml` and edit `KAGEDMARC_HOSTNAME` and `KAGEDMARC_TENANTS`:
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/syakirx/KageDMARC/main/docker-compose.yml
+   ```
+2. Start the stack (or add `--build` to build locally from a cloned repo):
    ```bash
    docker compose up -d
    ```
-3. Open **`http://localhost:9080`** (or **`https://localhost:9080`** if `KAGEDMARC_TLS_ENABLED: "true"`) and sign in with the default credentials:
+
+Open **`http://localhost:9080`** (or **`https://localhost:9080`** if `KAGEDMARC_TLS_ENABLED=true`) and sign in with the default credentials:
    - **Username:** `admin`
    - **Password:** `kagenet`
 

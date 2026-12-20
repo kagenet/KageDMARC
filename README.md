@@ -137,7 +137,7 @@ When a domain's `_dmarc` record sends reports to a **different organizational do
 | Type | Name *(relative to `example.com`)* | Value |
 | :--- | :--- | :--- |
 | `TXT` | `<otherdomain.tld>._report._dmarc.dmarc` | `"v=DMARC1;"` |
-| `TXT` | `3rdpartydomain._report._dmarc.dmarc` | `"v=DMARC1;"` |
+| `TXT` | `3rdpartydomain.net._report._dmarc.dmarc` | `"v=DMARC1;"` |
 
 Verify with `dig`:
 
@@ -145,7 +145,7 @@ Verify with `dig`:
 dig @1.1.1.1 +short A in.dmarc.example.com
 dig @1.1.1.1 +short MX dmarc.example.com
 dig @1.1.1.1 +short TXT dmarc.example.com
-dig @1.1.1.1 +short TXT 3rdpartydomain._report._dmarc.dmarc.example.com
+dig @1.1.1.1 +short TXT 3rdpartydomain.net._report._dmarc.dmarc.example.com
 ```
 
 ---

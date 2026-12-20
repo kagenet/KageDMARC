@@ -1,29 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MAIL_HOSTNAME="${MAIL_HOSTNAME:-in.ops.example.com}"
-DMARC_TENANTS="${DMARC_TENANTS:-default:dmarc@ops.example.com:9080}"
-DEFAULT_USER="${DASHBOARD_USER:-admin}"
-DEFAULT_PASSWORD="${DASHBOARD_PASSWORD:-kagenet}"
-FETCH_INTERVAL="${FETCH_INTERVAL:-60}"
-MAILDIR_RETENTION_DAYS="${MAILDIR_RETENTION_DAYS:-7}"
-DEADLETTER_RETENTION_DAYS="${DEADLETTER_RETENTION_DAYS:-14}"
-CLEANUP_INTERVAL_SECONDS="${CLEANUP_INTERVAL_SECONDS:-21600}"
-MESSAGE_SIZE_LIMIT="${MESSAGE_SIZE_LIMIT:-26214400}"
+KAGEDMARC_HOSTNAME="${KAGEDMARC_HOSTNAME:-${MAIL_HOSTNAME:-in.ops.example.com}}"
+KAGEDMARC_TENANTS="${KAGEDMARC_TENANTS:-${DMARC_TENANTS:-default:dmarc@ops.example.com:9080}}"
+DEFAULT_USER="${KAGEDMARC_USER:-${DASHBOARD_USER:-admin}}"
+DEFAULT_PASSWORD="${KAGEDMARC_PASSWORD:-${DASHBOARD_PASSWORD:-kagenet}}"
+DEFAULT_BRAND="${KAGEDMARC_BRAND:-KageDMARC}"
+TLS_ENABLED="${KAGEDMARC_TLS_ENABLED:-false}"
+TLS_CERT="${KAGEDMARC_TLS_CERT:-/data/tls/dashboard.crt}"
+TLS_KEY="${KAGEDMARC_TLS_KEY:-/data/tls/dashboard.key}"
+FETCH_INTERVAL="${KAGEDMARC_FETCH_INTERVAL:-${FETCH_INTERVAL:-60}}"
+RETENTION_DAYS="${KAGEDMARC_RETENTION_DAYS:-${MAILDIR_RETENTION_DAYS:-7}}"
+DEADLETTER_DAYS="${KAGEDMARC_DEADLETTER_DAYS:-${DEADLETTER_RETENTION_DAYS:-14}}"
+CLEANUP_INTERVAL="${KAGEDMARC_CLEANUP_INTERVAL:-${CLEANUP_INTERVAL_SECONDS:-21600}}"
+MESSAGE_SIZE_LIMIT="${KAGEDMARC_MESSAGE_SIZE_LIMIT:-${MESSAGE_SIZE_LIMIT:-26214400}}"
 
-DMARC_UID="$(id -u dmarcbot)"
-DMARC_GID="$(id -g dmarcbot)"
+APP_UID="$(id -u kagedmarc)"
+APP_GID="$(id -g kagedmarc)"
 
 mkdir -p /data/mail /data/db /data/auth /data/tls /etc/postfix/tls
-chown dmarcbot:dmarcbot /data/mail /data/db /data/auth
+chown kagedmarc:kagedmarc /data/mail /data/db /data/auth
 chmod 0750 /data/mail /data/db /data/auth
 chown root:root /data/tls
-chmod 0750 /data/tls
+chmod 0755 /data/tls
 
-# Parse DMARC_TENANTS: comma-separated <name>:<email>:<dash_port>
-IFS=',' read -r -a TENANT_LIST <<< "$DMARC_TENANTS"
+# Parse KAGEDMARC_TENANTS: comma-separated <name>:<email>:<dash_port>
+IFS=',' read -r -a TENANT_LIST <<< "$KAGEDMARC_TENANTS"
 if [[ "${#TENANT_LIST[@]}" -eq 0 ]]; then
-  echo "ERROR: DMARC_TENANTS cannot be empty" >&2
+  echo "ERROR: KAGEDMARC_TENANTS cannot be empty" >&2
   exit 1
 fi
 
@@ -37,7 +41,7 @@ for raw in "${TENANT_LIST[@]}"; do
   [[ -z "$entry" ]] && continue
   IFS=':' read -r name email dash_port extra <<< "$entry"
   if [[ -z "${name:-}" || -z "${email:-}" || -z "${dash_port:-}" || -n "${extra:-}" ]]; then
-    echo "ERROR: Invalid DMARC_TENANTS entry '${entry}'. Expected <name>:<email>:<dash_port>" >&2
+    echo "ERROR: Invalid KAGEDMARC_TENANTS entry '${entry}'. Expected <name>:<email>:<dash_port>" >&2
     exit 1
   fi
   if [[ ! "$name" =~ ^[a-zA-Z0-9_-]+$ ]]; then
@@ -61,16 +65,16 @@ for raw in "${TENANT_LIST[@]}"; do
 done
 
 if [[ "${#NAMES[@]}" -eq 0 ]]; then
-  echo "ERROR: No valid tenants parsed from DMARC_TENANTS" >&2
+  echo "ERROR: No valid tenants parsed from KAGEDMARC_TENANTS" >&2
   exit 1
 fi
 
-# Build virtual_mailbox_domains list
+# Build virtual_mailbox_domains list and SAN entries
 VIRTUAL_DOMAINS=""
-SAN_ENTRIES="DNS:${MAIL_HOSTNAME}"
+SAN_ENTRIES="DNS:${KAGEDMARC_HOSTNAME}"
 for d in "${!DOMAIN_SET[@]}"; do
   VIRTUAL_DOMAINS="${VIRTUAL_DOMAINS:+$VIRTUAL_DOMAINS, }${d}"
-  if [[ "$d" != "$MAIL_HOSTNAME" ]]; then
+  if [[ "$d" != "$KAGEDMARC_HOSTNAME" ]]; then
     SAN_ENTRIES="${SAN_ENTRIES},DNS:${d}"
   fi
 done
@@ -82,32 +86,50 @@ for i in "${!NAMES[@]}"; do
   name="${NAMES[$i]}"
   email="${EMAILS[$i]}"
   mkdir -p "/data/mail/${name}/Maildir/new" "/data/mail/${name}/Maildir/cur" "/data/mail/${name}/Maildir/tmp"
-  chown -R dmarcbot:dmarcbot "/data/mail/${name}"
+  chown -R kagedmarc:kagedmarc "/data/mail/${name}"
   chmod 0750 "/data/mail/${name}" "/data/mail/${name}/Maildir"
   echo "${email}    ${name}/Maildir/" >> /etc/postfix/vmailbox
   echo "${email}    OK" >> /etc/postfix/allowed_recipients
 done
 
-# Generate self-signed STARTTLS cert once if not supplied/persisted
+# Generate self-signed SMTP STARTTLS cert once if not persisted
 if [[ ! -s /data/tls/smtpd.crt || ! -s /data/tls/smtpd.key ]]; then
-  echo "Generating self-signed STARTTLS certificate for ${MAIL_HOSTNAME} (${SAN_ENTRIES})..."
+  echo "Generating self-signed SMTP STARTTLS certificate for ${KAGEDMARC_HOSTNAME} (${SAN_ENTRIES})..."
   openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
     -keyout /data/tls/smtpd.key \
     -out /data/tls/smtpd.crt \
-    -subj "/CN=${MAIL_HOSTNAME}" \
+    -subj "/CN=${KAGEDMARC_HOSTNAME}" \
     -addext "subjectAltName=${SAN_ENTRIES}" >/dev/null 2>&1
   chmod 0600 /data/tls/smtpd.key
   chmod 0644 /data/tls/smtpd.crt
 fi
 
+# Optional dashboard HTTPS: auto-generate self-signed cert if enabled and none mounted
+case "$(echo "$TLS_ENABLED" | tr '[:upper:]' '[:lower:]')" in
+  1|true|yes|on)
+    if [[ ! -s "$TLS_CERT" || ! -s "$TLS_KEY" ]]; then
+      echo "Generating self-signed dashboard HTTPS certificate for ${KAGEDMARC_HOSTNAME}..."
+      mkdir -p "$(dirname "$TLS_CERT")" "$(dirname "$TLS_KEY")"
+      openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+        -keyout "$TLS_KEY" \
+        -out "$TLS_CERT" \
+        -subj "/CN=${KAGEDMARC_HOSTNAME}" \
+        -addext "subjectAltName=DNS:${KAGEDMARC_HOSTNAME},DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+      chown kagedmarc:kagedmarc "$TLS_KEY" "$TLS_CERT"
+      chmod 0600 "$TLS_KEY"
+      chmod 0644 "$TLS_CERT"
+    fi
+    ;;
+esac
+
 # Configure receive-only Postfix
-echo "${MAIL_HOSTNAME}" > /etc/mailname
+echo "${KAGEDMARC_HOSTNAME}" > /etc/mailname
 cat <<EOF > /etc/postfix/main.cf
-# Receive-only DMARC RUA inbound mail server (auto-generated by KageDMARC entrypoint)
+# Receive-only DMARC RUA inbound mail server (auto-generated by KageDMARC)
 compatibility_level = 3.6
 
 # Identity & Network
-myhostname = ${MAIL_HOSTNAME}
+myhostname = ${KAGEDMARC_HOSTNAME}
 myorigin = \$myhostname
 mydestination = localhost
 inet_interfaces = all
@@ -126,13 +148,13 @@ default_transport = error:5.1.2 Outbound mail is disabled on this receive-only D
 relay_transport = error:5.1.2 Relaying is disabled
 relayhost =
 
-# Virtual Maildir delivery scoped strictly to configured DMARC_TENANTS
+# Virtual Maildir delivery scoped strictly to configured KAGEDMARC_TENANTS
 virtual_mailbox_domains = ${VIRTUAL_DOMAINS}
 virtual_mailbox_base = /data/mail
 virtual_mailbox_maps = hash:/etc/postfix/vmailbox
 virtual_minimum_uid = 100
-virtual_uid_maps = static:${DMARC_UID}
-virtual_gid_maps = static:${DMARC_GID}
+virtual_uid_maps = static:${APP_UID}
+virtual_gid_maps = static:${APP_GID}
 
 # Strict inbound restrictions
 smtpd_relay_restrictions =
@@ -163,13 +185,11 @@ alias_maps = hash:/etc/aliases
 alias_database = hash:/etc/aliases
 EOF
 
-# Ensure /etc/aliases.db exists for postfix check
 touch /etc/aliases
 newaliases >/dev/null 2>&1 || true
 postmap /etc/postfix/vmailbox /etc/postfix/allowed_recipients
 postfix check
 
-# Track background PIDs for clean shutdown and crash supervision
 declare -a PIDS=()
 
 cleanup() {
@@ -186,66 +206,53 @@ trap cleanup SIGTERM SIGINT
 postfix start-fg &
 PIDS+=($!)
 
-# 2. Start one headless parse-dmarc worker + one KageDMARC dashboard per tenant
+# 2. Start one unified KageDMARC process (dashboard + native ingestor + cleanup) per tenant
 for i in "${!NAMES[@]}"; do
   name="${NAMES[$i]}"
   email="${EMAILS[$i]}"
   dash_port="${DASH_PORTS[$i]}"
   upper_name="$(echo "$name" | tr '[:lower:]-' '[:upper:]_')"
 
-  user_var="DASHBOARD_USER_${upper_name}"
-  pass_var="DASHBOARD_PASSWORD_${upper_name}"
-  tenant_user="${!user_var:-$DEFAULT_USER}"
-  tenant_pass="${!pass_var:-$DEFAULT_PASSWORD}"
+  user_var="KAGEDMARC_USER_${upper_name}"
+  pass_var="KAGEDMARC_PASSWORD_${upper_name}"
+  brand_var="KAGEDMARC_BRAND_${upper_name}"
+  legacy_user_var="DASHBOARD_USER_${upper_name}"
+  legacy_pass_var="DASHBOARD_PASSWORD_${upper_name}"
+
+  tenant_user="${!user_var:-${!legacy_user_var:-$DEFAULT_USER}}"
+  tenant_pass="${!pass_var:-${!legacy_pass_var:-$DEFAULT_PASSWORD}}"
+  tenant_brand="${!brand_var:-$DEFAULT_BRAND}"
 
   maildir_path="/data/mail/${name}/Maildir"
   db_path="/data/db/${name}.sqlite"
   auth_path="/data/auth/${name}.json"
 
-  echo "Starting tenant '${name}' (${email}) -> dashboard :${dash_port} (parse-dmarc headless)"
+  echo "Starting KageDMARC tenant '${name}' (${email}) -> :${dash_port} (TLS=${TLS_ENABLED})"
 
-  # Always run parse-dmarc headless (no HTTP UI/metrics port exposed)
-  runuser -u dmarcbot -- env \
-    MAILDIR_PATH="$maildir_path" \
-    IMAP_DEADLETTER_BOX="DEADLETTER" \
-    DATABASE_PATH="$db_path" \
-    FETCH_INTERVAL="$FETCH_INTERVAL" \
-    LOG_LEVEL="info" \
-    LOG_FORMAT="console" \
-    /bin/sh -c 'while true; do /usr/local/bin/parse-dmarc --fetch-once; sleep "$FETCH_INTERVAL"; done' &
-  PIDS+=($!)
-
-  runuser -u dmarcbot -- env \
-    DMARC_DATABASE="$db_path" \
-    DASHBOARD_HOST="0.0.0.0" \
-    DASHBOARD_PORT="$dash_port" \
-    DASHBOARD_USER="$tenant_user" \
-    DASHBOARD_PASSWORD="$tenant_pass" \
-    DASHBOARD_AUTH_FILE="$auth_path" \
+  runuser -u kagedmarc -- env \
+    KAGEDMARC_MAILDIR="$maildir_path" \
+    KAGEDMARC_DB="$db_path" \
+    KAGEDMARC_HOST="0.0.0.0" \
+    KAGEDMARC_PORT="$dash_port" \
+    KAGEDMARC_USER="$tenant_user" \
+    KAGEDMARC_PASSWORD="$tenant_pass" \
+    KAGEDMARC_BRAND="$tenant_brand" \
+    KAGEDMARC_AUTH_FILE="$auth_path" \
+    KAGEDMARC_TLS_ENABLED="$TLS_ENABLED" \
+    KAGEDMARC_TLS_CERT="$TLS_CERT" \
+    KAGEDMARC_TLS_KEY="$TLS_KEY" \
+    KAGEDMARC_FETCH_INTERVAL="$FETCH_INTERVAL" \
+    KAGEDMARC_RETENTION_DAYS="$RETENTION_DAYS" \
+    KAGEDMARC_DEADLETTER_DAYS="$DEADLETTER_DAYS" \
+    KAGEDMARC_CLEANUP_INTERVAL="$CLEANUP_INTERVAL" \
     python3 /app/app.py &
   PIDS+=($!)
 done
-
-# 3. Start periodic Maildir cleanup loop
-runuser -u dmarcbot -- env \
-  CUR_DAYS="$MAILDIR_RETENTION_DAYS" \
-  DL_DAYS="$DEADLETTER_RETENTION_DAYS" \
-  INTERVAL="$CLEANUP_INTERVAL_SECONDS" \
-  /bin/sh -c '
-    while true; do
-      sleep "$INTERVAL"
-      for mdir in /data/mail/*/Maildir; do
-        [ -d "$mdir/cur" ] && find "$mdir/cur" -maxdepth 1 -type f -mtime +"$CUR_DAYS" -delete
-        [ -d "$mdir/DEADLETTER" ] && find "$mdir/DEADLETTER" -maxdepth 1 -type f -mtime +"$DL_DAYS" -delete
-      done
-    done
-  ' &
-PIDS+=($!)
 
 # Exit if any supervised child dies unexpectedly
 set +e
 wait -n "${PIDS[@]}"
 STATUS=$?
-echo "A KageDMARC service process exited with status ${STATUS}; stopping container." >&2
+echo "A KageDMARC process exited with status ${STATUS}; stopping container." >&2
 cleanup
 exit "$STATUS"

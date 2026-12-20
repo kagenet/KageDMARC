@@ -1,28 +1,41 @@
 #!/usr/bin/env python3
-"""Read-only DMARC dashboard for an existing Parse DMARC SQLite database."""
+"""KageDMARC self-contained DMARC RUA ingestion engine and dashboard."""
 import base64
 import hashlib
 import hmac
 import json
 import os
 import secrets
+import signal
 import sqlite3
+import ssl
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from kagedmarc_ingest import IngestWorker, ensure_schema
 from report_pdf import build_report
 
 ROOT = Path(__file__).resolve().parent
-DB = os.environ.get("DMARC_DATABASE", "/var/lib/parse-dmarc/kagenet.sqlite")
-HOST = os.environ.get("DASHBOARD_HOST", "0.0.0.0")
-PORT = int(os.environ.get("DASHBOARD_PORT", "9080"))
-USER = os.environ.get("DASHBOARD_USER", "admin")
-PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "kagenet")
-AUTH_FILE = Path(os.environ.get("DASHBOARD_AUTH_FILE", "/var/lib/dmarc-kagenet-dashboard/auth.json"))
+DB = os.environ.get("KAGEDMARC_DB") or os.environ.get("DMARC_DATABASE", "/data/db/kagedmarc.sqlite")
+MAILDIR = os.environ.get("KAGEDMARC_MAILDIR") or os.environ.get("MAILDIR_PATH", "")
+HOST = os.environ.get("KAGEDMARC_HOST") or os.environ.get("DASHBOARD_HOST", "0.0.0.0")
+PORT = int(os.environ.get("KAGEDMARC_PORT") or os.environ.get("DASHBOARD_PORT", "9080"))
+USER = os.environ.get("KAGEDMARC_USER") or os.environ.get("DASHBOARD_USER", "admin")
+PASSWORD = os.environ.get("KAGEDMARC_PASSWORD") or os.environ.get("DASHBOARD_PASSWORD", "kagenet")
+AUTH_FILE = Path(os.environ.get("KAGEDMARC_AUTH_FILE") or os.environ.get("DASHBOARD_AUTH_FILE", "/data/auth/kagedmarc.json"))
+BRAND = os.environ.get("KAGEDMARC_BRAND", "KageDMARC")
+FETCH_INTERVAL = int(os.environ.get("KAGEDMARC_FETCH_INTERVAL") or os.environ.get("FETCH_INTERVAL", "60"))
+RETENTION_DAYS = int(os.environ.get("KAGEDMARC_RETENTION_DAYS") or os.environ.get("MAILDIR_RETENTION_DAYS", "7"))
+DEADLETTER_DAYS = int(os.environ.get("KAGEDMARC_DEADLETTER_DAYS") or os.environ.get("DEADLETTER_RETENTION_DAYS", "14"))
+CLEANUP_INTERVAL = int(os.environ.get("KAGEDMARC_CLEANUP_INTERVAL") or os.environ.get("CLEANUP_INTERVAL_SECONDS", "21600"))
+TLS_ENABLED = os.environ.get("KAGEDMARC_TLS_ENABLED", "false").lower() in ("1", "true", "yes", "on")
+TLS_CERT = os.environ.get("KAGEDMARC_TLS_CERT", "/data/tls/dashboard.crt")
+TLS_KEY = os.environ.get("KAGEDMARC_TLS_KEY", "/data/tls/dashboard.key")
 HASH_ITERATIONS = 260_000
 PERIODS = {"0", "7", "14", "30", "this_month", "last_month"}
+INGEST_WORKER = None
 
 
 def make_auth(password):
@@ -228,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
         if valid:
             return True
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="DMARC KageNet"')
+        self.send_header("WWW-Authenticate", f'Basic realm="{BRAND}"')
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         return False
@@ -283,7 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with connect() as db:
                     count = db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
-                self._send(json.dumps({"ok": True, "reports": count}).encode(), "application/json")
+                ingestor = INGEST_WORKER.status() if INGEST_WORKER else {"enabled": False}
+                self._send(json.dumps({"ok": True, "reports": count, "ingestor": ingestor}).encode(), "application/json")
             except Exception as exc:
                 self.send_error(503, str(exc))
         elif url.path in ("/api/dashboard", "/api/executive-report"):
@@ -301,9 +315,9 @@ class Handler(BaseHTTPRequestHandler):
                     if domain != "all" and result["domain"] != domain:
                         self.send_error(400, "Unknown domain")
                         return
-                    pdf = build_report(result, "KageNet.io", ROOT / "logo.png", dark=True)
+                    pdf = build_report(result, BRAND, ROOT / "logo.png", dark=True)
                     scope = "all-domains" if result["domain"] == "all" else "".join(c if c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" else "-" for c in result["domain"])
-                    filename = f"kagenet-dmarc-executive-{scope}-{period}.pdf"
+                    filename = f"kagedmarc-executive-{scope}-{period}.pdf"
                     self._send(pdf, "application/pdf", filename=filename)
             except Exception as exc:
                 self.send_error(503, str(exc))
@@ -370,11 +384,51 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        if TLS_ENABLED:
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(payload)
 
 
 if __name__ == "__main__":
-    print(f"DMARC dashboard listening on {HOST}:{PORT}", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    ensure_schema(DB)
+    AUTH_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if MAILDIR:
+        INGEST_WORKER = IngestWorker(
+            maildir_path=MAILDIR,
+            db_path=DB,
+            fetch_interval=FETCH_INTERVAL,
+            cur_days=RETENTION_DAYS,
+            deadletter_days=DEADLETTER_DAYS,
+            cleanup_interval=CLEANUP_INTERVAL,
+        )
+        INGEST_WORKER.start()
+        print(f"KageDMARC ingestor active on {MAILDIR} -> {DB} (interval={FETCH_INTERVAL}s)", flush=True)
+    else:
+        print(f"KageDMARC ingestor disabled (read-only mode on {DB})", flush=True)
+
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    scheme = "http"
+    if TLS_ENABLED:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(certfile=TLS_CERT, keyfile=TLS_KEY)
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        scheme = "https"
+
+    def _shutdown(signum, _frame):
+        print(f"KageDMARC shutting down (signal {signum})", flush=True)
+        if INGEST_WORKER:
+            INGEST_WORKER.stop()
+        server.shutdown()
+
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
+    print(f"KageDMARC dashboard listening on {scheme}://{HOST}:{PORT}", flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        if INGEST_WORKER:
+            INGEST_WORKER.stop()
+        server.server_close()

@@ -2,7 +2,7 @@
 
 A **100% self-contained**, all-in-one DMARC RUA receiver and executive intelligence dashboard — **out of the box in a single Docker container**.
 
-No external `parse-dmarc`, Dovecot, IMAP mailbox, or Elasticsearch required.
+No external Dovecot, IMAP mailbox, or Elasticsearch required. All you need is to deploy this docker and update your DNS. That's it!
 
 ## What's Inside
 

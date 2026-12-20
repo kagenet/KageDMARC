@@ -18,16 +18,26 @@ No external Dovecot, IMAP mailbox, or Elasticsearch required. All you need is to
 
 ---
 
+## Configuration & File Guide
+
+For a standard Docker deployment, **`docker-compose.yml` is the only file you need to edit.** Everything else works out of the box and only needs changes if you want to customize branding or behavior.
+
+| File | Edit Needed? | Function / What to Customize |
+| :--- | :--- | :--- |
+| **`docker-compose.yml`** | **Required** | Mail hostname (`KAGEDMARC_HOSTNAME`), organizations/tenants & inbound emails (`KAGEDMARC_TENANTS`), exposed ports, default credentials, optional HTTPS, retention policy, and volume mounts. |
+| **`logo.png`, `wallpaper.png`** | Optional | Brand emblem (header & PDF executive report) and dashboard background wallpaper. |
+| **`index.html`** | Optional | Dashboard UI title/header text, layout, and labels. |
+| **`app.py`** | Optional | Standalone environment defaults, HTTP Basic Auth logic, API endpoints, and HTTPS server settings. |
+| **`kagedmarc_ingest.py`** | Optional | Native DMARC RUA XML parser, security limits (16 MiB cap, XXE filter), SQLite schema, and Maildir pruning logic. |
+| **`docker-entrypoint.sh`** | Optional | Postfix receive-only configuration template (`main.cf`), auto-generated TLS certificate settings, and process supervision. |
+| **`report_pdf.py`** | Optional | Layout, colors, and styling for the one-page PDF executive summary report. |
+
+---
+
 ## Quick Start (All-in-One Docker)
 
-> **Private Repository / GHCR Note:** Because the GitHub repository is **private**, pulling `ghcr.io/syakirx/kagedmarc:latest` requires authenticating first with a GitHub Personal Access Token (`read:packages` scope):
-> ```bash
-> echo "$GITHUB_PAT" | docker login ghcr.io -u syakirx --password-stdin
-> ```
-> Alternatively, build locally straight from the repo with `docker compose up -d --build`.
-
 1. Edit `docker-compose.yml` and set `KAGEDMARC_HOSTNAME` and `KAGEDMARC_TENANTS` for your domain(s).
-2. Start the stack:
+2. Start the stack (pulls `ghcr.io/syakirx/kagedmarc:latest`, or run `docker compose up -d --build` to build locally):
    ```bash
    docker compose up -d
    ```

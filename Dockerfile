@@ -24,8 +24,8 @@ RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    KAGEDMARC_HOSTNAME=in.ops.example.com \
-    KAGEDMARC_TENANTS=default:dmarc@ops.example.com:9080 \
+    KAGEDMARC_HOSTNAME=in.dmarc.example.com \
+    KAGEDMARC_TENANTS=org1:dmarc-org1@dmarc.example.com:9080 \
     KAGEDMARC_USER=admin \
     KAGEDMARC_PASSWORD=kagenet \
     KAGEDMARC_BRAND=KageDMARC \
@@ -43,6 +43,6 @@ VOLUME ["/data"]
 STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python3 -c "import os, socket; raw = os.environ.get('KAGEDMARC_TENANTS') or os.environ.get('DMARC_TENANTS', 'default:dmarc@ops.example.com:9080'); p = int(raw.split(',')[0].strip().split(':')[2]); socket.create_connection(('127.0.0.1', 25), 2).close(); socket.create_connection(('127.0.0.1', p), 2).close()"
+  CMD python3 -c "import os, socket; raw = os.environ.get('KAGEDMARC_TENANTS') or os.environ.get('DMARC_TENANTS', 'org1:dmarc-org1@dmarc.example.com:9080'); p = int(raw.split(',')[0].strip().split(':')[2]); socket.create_connection(('127.0.0.1', 25), 2).close(); socket.create_connection(('127.0.0.1', p), 2).close()"
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

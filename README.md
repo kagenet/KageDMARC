@@ -61,18 +61,18 @@ You **only need to edit `docker-compose.yml`** to add multiple isolated DMARC in
 ```yaml
 ports:
   - "25:25"
-  - "127.0.0.1:9080:9080"   # corp dashboard
-  - "127.0.0.1:9081:9081"   # acme dashboard
+  - "9080:9080"   # org1 dashboard
+  - "9081:9081"   # org2 dashboard
 
 environment:
   KAGEDMARC_HOSTNAME: "in.dmarc.example.com"
-  KAGEDMARC_TENANTS: "corp:dmarc-corp@dmarc.example.com:9080,acme:dmarc-acme@dmarc.example.com:9081"
+  KAGEDMARC_TENANTS: "org1:dmarc-org1@dmarc.example.com:9080,org2:dmarc-org2@dmarc.example.com:9081"
   KAGEDMARC_USER: "admin"
   KAGEDMARC_PASSWORD: "kagenet"
   # Optional per-tenant overrides (uppercase name, '-' -> '_'):
-  KAGEDMARC_USER_ACME: "acme-admin"
-  KAGEDMARC_PASSWORD_ACME: "change-me-strong-password"
-  KAGEDMARC_BRAND_ACME: "Acme DMARC"
+  KAGEDMARC_USER_ORG2: "org2-admin"
+  KAGEDMARC_PASSWORD_ORG2: "change-me-strong-password"
+  KAGEDMARC_BRAND_ORG2: "Org2 DMARC"
 ```
 
 Format for each comma-separated entry in `KAGEDMARC_TENANTS`:
@@ -85,7 +85,7 @@ Format for each comma-separated entry in `KAGEDMARC_TENANTS`:
 - Each tenant runs a single unified `app.py` process with its own native ingestor, retention cleanup loop, SQLite DB (`/data/db/<name>.sqlite`), and auth hash (`/data/auth/<name>.json`).
 - Apply changes with `docker compose up -d`.
 
-> **Multiple physical incoming servers?** Run one container per host (each with its own `KAGEDMARC_HOSTNAME` + `A` record) and add secondary `MX` records (e.g., `MX 10 in1.ops.example.com.`, `MX 20 in2.ops.example.com.`). Each container stores its own SQLite DB locally.
+> **Multiple physical incoming servers?** Run one container per host (each with its own `KAGEDMARC_HOSTNAME` + `A` record) and add secondary `MX` records (e.g., `MX 10 in1.dmarc.example.com.`, `MX 20 in2.dmarc.example.com.`). Each container stores its own SQLite DB locally.
 
 ---
 
@@ -98,17 +98,16 @@ Assuming your receiver domain is `dmarc.example.com` and your mail hostname is `
 | `A` | `in.dmarc.example.com` | `<your-public-IP>` | **Must be DNS-only (Grey Cloud)** if using Cloudflare. Orange Cloud does **not** proxy SMTP (`25/tcp`). |
 | `MX` | `dmarc.example.com` | `10 in.dmarc.example.com.` | Routes inbound DMARC reports to this server. |
 | `TXT` | `dmarc.example.com` | `"v=spf1 -all"` | Hygiene: declares `dmarc.example.com` sends zero outbound mail. |
-| `TXT` | `_dmarc.<domain>` | `"v=DMARC1; p=none; rua=mailto:dmarc-corp@dmarc.example.com"` | Preserve your existing policy if already enforced. |
+| `TXT` | `_dmarc.<domain>` | `"v=DMARC1; p=none; rua=mailto:dmarc-org1@dmarc.example.com"` | Preserve your existing policy if already enforced. |
 
 ### External Domain Authorization (RFC 7489 §7.1)
 
-For **any domain other than the same organizational domain** as your receiver (`dmarc.example.com` is under `example.com`, so `otherdomain.net` and `acme.example.org` require this), add a TXT record in the **receiver's DNS zone (`example.com`)**:
+When a domain's `_dmarc` record sends reports to a **different organizational domain** than itself (e.g., pointing to `dmarc.example.com`), DMARC receivers verify that the receiver domain explicitly authorizes it before sending reports. Add one TXT record per external domain in your receiver's DNS zone (`example.com`):
 
 | Type | Name *(relative to `example.com`)* | Value |
 | :--- | :--- | :--- |
-| `TXT` | `otherdomain.net._report._dmarc.dmarc` | `"v=DMARC1;"` |
-| `TXT` | `acme.example.org._report._dmarc.dmarc` | `"v=DMARC1;"` |
 | `TXT` | `<otherdomain.tld>._report._dmarc.dmarc` | `"v=DMARC1;"` |
+| `TXT` | `3rdpartydomain._report._dmarc.dmarc` | `"v=DMARC1;"` |
 
 Verify with `dig`:
 
@@ -116,7 +115,7 @@ Verify with `dig`:
 dig @1.1.1.1 +short A in.dmarc.example.com
 dig @1.1.1.1 +short MX dmarc.example.com
 dig @1.1.1.1 +short TXT dmarc.example.com
-dig @1.1.1.1 +short TXT otherdomain.net._report._dmarc.dmarc.example.com
+dig @1.1.1.1 +short TXT 3rdpartydomain._report._dmarc.dmarc.example.com
 ```
 
 ---
@@ -136,8 +135,8 @@ dig @1.1.1.1 +short TXT otherdomain.net._report._dmarc.dmarc.example.com
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `KAGEDMARC_HOSTNAME` | `in.ops.example.com` | SMTP banner hostname (`myhostname`) and auto-generated TLS cert CN/SAN. |
-| `KAGEDMARC_TENANTS` | `default:dmarc@ops.example.com:9080` | Comma-separated `<name>:<email>:<dash_port>` entries. |
+| `KAGEDMARC_HOSTNAME` | `in.dmarc.example.com` | SMTP banner hostname (`myhostname`) and auto-generated TLS cert CN/SAN. |
+| `KAGEDMARC_TENANTS` | `org1:dmarc-org1@dmarc.example.com:9080` | Comma-separated `<name>:<email>:<dash_port>` entries. |
 | `KAGEDMARC_USER` | `admin` | Default HTTP Basic Auth username. |
 | `KAGEDMARC_PASSWORD` | `kagenet` | Default HTTP Basic Auth password (overridden once changed in UI). |
 | `KAGEDMARC_BRAND` | `KageDMARC` | Auth realm and PDF executive report title. |
@@ -172,7 +171,7 @@ dig @1.1.1.1 +short TXT otherdomain.net._report._dmarc.dmarc.example.com
 ```bash
 pip install reportlab pillow   # or: apt install python3-reportlab python3-pil
 
-KAGEDMARC_MAILDIR=/var/mail/dmarc-corp/Maildir \
+KAGEDMARC_MAILDIR=/var/mail/dmarc-org1/Maildir \
 KAGEDMARC_DB=/data/db/kagedmarc.sqlite \
 KAGEDMARC_PORT=9080 \
 KAGEDMARC_USER=admin \

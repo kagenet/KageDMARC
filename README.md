@@ -45,7 +45,7 @@ docker run -d --name kagedmarc --restart unless-stopped --security-opt no-new-pr
   -e KAGEDMARC_TENANTS=org1:dmarc-org1@dmarc.example.com:9080 \
   -e KAGEDMARC_USER=admin -e KAGEDMARC_PASSWORD=kagenet \
   -v "$(pwd)/data:/data" \
-  ghcr.io/syakirx/kagedmarc:latest
+  ghcr.io/kagenet/kagedmarc:latest
 ```
 
 *(Add `-e KAGEDMARC_TLS_ENABLED=true` to enable native HTTPS right away.)*
@@ -54,7 +54,7 @@ docker run -d --name kagedmarc --restart unless-stopped --security-opt no-new-pr
 
 1. Download `docker-compose.yml` and edit `KAGEDMARC_HOSTNAME` and `KAGEDMARC_TENANTS`:
    ```bash
-   curl -fsSLO https://raw.githubusercontent.com/syakirx/KageDMARC/main/docker-compose.yml
+   curl -fsSLO https://raw.githubusercontent.com/kagenet/KageDMARC/main/docker-compose.yml
    ```
 2. Start the stack (or add `--build` to build locally from a cloned repo):
    ```bash

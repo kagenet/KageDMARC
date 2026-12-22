@@ -1,6 +1,6 @@
 services:
   kagedmarc:
-    image: ghcr.io/syakirx/kagedmarc:latest
+    image: ghcr.io/kagenet/kagedmarc:latest
     build: .
     container_name: kagedmarc
     restart: unless-stopped

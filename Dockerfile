@@ -1,6 +1,6 @@
 FROM debian:12-slim
 
-LABEL org.opencontainers.image.source="https://github.com/syakirx/KageDMARC"
+LABEL org.opencontainers.image.source="https://github.com/kagenet/KageDMARC"
 LABEL org.opencontainers.image.description="KageDMARC self-contained DMARC RUA receiver, native ingestion engine, and executive dashboard"
 
 RUN apt-get update && \
